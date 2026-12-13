@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+# Offline gates only. There is no live self-test job and no deploy or destroy workflow: Defender
+# plans bill per resource across the whole subscription, and even the complete example, which keeps
+# every plan on Free, would reset the subscription's plans to Free and so turn off any in use.
 jobs:
   validate:
     name: Validate (analyzer, fmt, validate, test, tflint, trivy)
@@ -79,50 +82,3 @@ jobs:
           scan-ref: .
           severity: HIGH,CRITICAL
           exit-code: "1"
-
-  # Live apply-then-destroy of an example via the terraform-azure action. Runs only on a manual
-  # dispatch, since it needs the org OIDC variables, the firewalled state account, and the org
-  # secrets that the tenant bootstrap publishes. Trigger with: gh workflow run ci.yml
-  self-test:
-    name: Self-test (plan, apply, destroy)
-    if: ${{ github.event_name == 'workflow_dispatch' }}
-    needs: validate
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Plan and apply the example stacks
-        uses: libre-devops/terraform-azure@v1
-        with:
-          terraform-code-location: examples
-          terraform-stack-to-run-json: '["minimal","complete"]'
-          run-terraform-plan: true
-          run-terraform-apply: true
-          arm-client-id: ${{ vars.AZURE_CLIENT_ID }}
-          arm-tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          arm-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-          firewall-storage-account-name: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
-          firewall-storage-resource-group: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
-          terraform-init-extra-args-json: '["-reconfigure","-upgrade","-backend-config=resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}","-backend-config=storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}","-backend-config=container_name=${{ secrets.TFSTATE_BLOB_CONTAINER }}"]'
-
-      # ALWAYS runs, even when the apply step failed: a partial apply must still be torn down
-      # rather than left for a human to notice. A destroy against a half-applied or empty state
-      # is safe (it removes whatever landed).
-      - name: Plan-destroy and destroy the example stacks
-        if: ${{ always() }}
-        uses: libre-devops/terraform-azure@v1
-        with:
-          terraform-code-location: examples
-          terraform-stack-to-run-json: '["minimal","complete"]'
-          run-terraform-plan: false
-          run-terraform-plan-destroy: true
-          run-terraform-destroy: true
-          arm-client-id: ${{ vars.AZURE_CLIENT_ID }}
-          arm-tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          arm-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-          firewall-storage-account-name: ${{ secrets.TFSTATE_STORAGE_ACCOUNT }}
-          firewall-storage-resource-group: ${{ secrets.TFSTATE_RESOURCE_GROUP }}
-          terraform-init-extra-args-json: '["-reconfigure","-upgrade","-backend-config=resource_group_name=${{ secrets.TFSTATE_RESOURCE_GROUP }}","-backend-config=storage_account_name=${{ secrets.TFSTATE_STORAGE_ACCOUNT }}","-backend-config=container_name=${{ secrets.TFSTATE_BLOB_CONTAINER }}"]'

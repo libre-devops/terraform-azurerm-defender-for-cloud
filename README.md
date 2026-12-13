@@ -51,9 +51,8 @@ and then drifts. This module covers the nine writable resources as one composabl
 
 ### What is deliberately not here
 
-- **`azurerm_security_center_auto_provisioning`** is deprecated in the provider and removed in
-  v5.0, because Microsoft retired Log Analytics agent auto-provisioning in November 2024. Including
-  it would build a known breakage into a module pinned at `~> 4.0`.
+- **`azurerm_security_center_auto_provisioning`** no longer exists in azurerm 5, which this module
+  requires, because Microsoft retired Log Analytics agent auto-provisioning in November 2024.
 - **`azurerm_security_center_server_vulnerability_assessment_virtual_machine`** is per virtual
   machine, and the subscription level setting now accepts only `MdeTvm`, so the per-VM third party
   scanner path is legacy. It belongs with the resource it targets.
@@ -113,7 +112,9 @@ PSGallery), `just validate`, `just scan` (Trivy only), `just pwsh-analyze` (PSSc
 `just plan`, `just apply`, `just destroy`, `just e2e`, `just test`, and `just docs` (the
 plan/apply/destroy recipes mirror the action, including the storage firewall dance; `just e2e`
 applies an example then always destroys it, defaulting to `minimal`, so nothing is left running).
-Releasing is also `just`:
+`just apply` and `just e2e` refuse to run unless `DEFENDER_ACCEPT_BILLING=yes` is set: Defender
+settings are subscription wide, a Standard plan bills for every resource of its type, and a Free
+entry turns that plan off for everyone. CI runs the offline gates only. Releasing is also `just`:
 `just increment-release [patch|minor|major]` bumps, tags, and publishes a GitHub release, and the
 Terraform Registry picks up the tag.
 
@@ -149,13 +150,13 @@ The Requirements, Providers, Inputs, Outputs, and Resources below are generated 
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0, < 2.0.0 |
-| <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | >= 4.0.0, < 5.0.0 |
+| <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | >= 5.0.0, < 6.0.0 |
 
 ## Providers
 
 | Name | Version |
 |------|---------|
-| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | >= 4.0.0, < 5.0.0 |
+| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | >= 5.0.0, < 6.0.0 |
 
 ## Modules
 

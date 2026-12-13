@@ -104,12 +104,19 @@ destroy stack="complete":
     just _run destroy {{ stack }} {{ workspace }}
 
 # Apply an example then always destroy it in the same run (destroy even if apply fails), so
-# nothing is left running to incur Azure cost. Mirrors the CI self-test. Defaults to the minimal
+# nothing is left running to incur Azure cost. Defaults to the minimal
 # example. Example: just e2e complete
 e2e stack="minimal":
     #!/usr/bin/env pwsh
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
+    # Defender for Cloud settings are subscription wide: a Standard plan bills for every resource of
+    # its type, and applying a Free entry turns that plan off for the whole subscription. Applying an
+    # example therefore takes an explicit opt-in.
+    if ($env:DEFENDER_ACCEPT_BILLING -ne 'yes') {
+        throw 'This changes Defender for Cloud settings for the whole subscription (Standard plans bill per resource; Free entries turn plans off). Set DEFENDER_ACCEPT_BILLING=yes to go ahead, in a subscription you own, and destroy it afterwards.'
+    }
+
     Import-Module LibreDevOpsHelpers -Force
     Set-LdoLogFormat -Format Text
     Set-LdoTraceContext -Generate
@@ -188,6 +195,15 @@ _run op stack ws:
     #!/usr/bin/env pwsh
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
+    if ('{{ op }}' -eq 'apply') {
+        # Defender for Cloud settings are subscription wide: a Standard plan bills for every resource of
+        # its type, and applying a Free entry turns that plan off for the whole subscription. Applying an
+        # example therefore takes an explicit opt-in.
+        if ($env:DEFENDER_ACCEPT_BILLING -ne 'yes') {
+            throw 'This changes Defender for Cloud settings for the whole subscription (Standard plans bill per resource; Free entries turn plans off). Set DEFENDER_ACCEPT_BILLING=yes to go ahead, in a subscription you own, and destroy it afterwards.'
+        }
+    }
+
     Import-Module LibreDevOpsHelpers -Force
     Set-LdoLogFormat -Format Text
     Set-LdoTraceContext -Generate
