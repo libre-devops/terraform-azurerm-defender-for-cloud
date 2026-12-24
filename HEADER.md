@@ -100,6 +100,27 @@ module "defender_for_cloud" {
   workspace and storage account, applying and destroying in one run. Plans are pinned to `Free`
   because an unattended example must not start billing.
 
+## Terraform policy
+
+[`policies`](./policies) holds [Terraform policies](https://developer.hashicorp.com/terraform/policy) for
+the resources this module manages. In an HCP Terraform or Terraform Enterprise policy set they check
+every plan, whichever module or resource block a resource comes from.
+
+| Policy | Resource | What it asks for |
+|--------|----------|------------------|
+| `defender_plan_on` | `azurerm_security_center_subscription_pricing` | Set tier to Standard, so that the Defender plan covers this resource type. Standard is billed: ignore this where you leave the plan off on purpose. |
+| `cloud_posture_has_extensions` | `azurerm_security_center_subscription_pricing` | Add an extension block for each capability you want in the CloudPosture plan, such as AgentlessVmScanning or SensitiveDataDiscovery. An extension that is not listed stays off. |
+| `contact_gets_alerts` | `azurerm_security_center_contact` | Set `alert_notifications` to true, so that the security contact is told about alerts. |
+| `admins_get_alerts` | `azurerm_security_center_contact` | Set `alerts_to_admins` to true, so that the subscription's administrators are told about alerts as well. Ignore this if alerts go to a security team that passes them on. |
+| `storage_override_declared` | `azurerm_security_center_storage_defender` | Set `override_subscription_settings_enabled` to true, so that the scanning turned on here is not overruled by the subscription's own Defender for Storage settings. |
+
+They warn and never stop a run, and the module works the same without them. To use them, copy the
+folder at a release tag into the repository behind your policy set, and raise `enforcement_level` on
+the ones that should stop a run. They need Terraform 1.17 or later. `just policy` checks them with
+[`tfpolicy`](https://developer.hashicorp.com/terraform/policy/install), and the
+[Terraform policy standards](https://libredevops.org/docs/documents/terraform-policy-standards) say how
+they are written.
+
 ## Developing
 
 Local work needs **PowerShell 7+** and **[`just`](https://github.com/casey/just)**, because the recipes
@@ -109,12 +130,13 @@ just with `brew install just`, or `uv tool add rust-just` then `uv run just <rec
 
 Run `just` to list recipes: `just update-ldo-pwsh` (install or force-update LibreDevOpsHelpers from
 PSGallery), `just validate`, `just scan` (Trivy only), `just pwsh-analyze` (PSScriptAnalyzer only),
-`just plan`, `just apply`, `just destroy`, `just e2e`, `just test`, and `just docs` (the
-plan/apply/destroy recipes mirror the action, including the storage firewall dance; `just e2e`
-applies an example then always destroys it, defaulting to `minimal`, so nothing is left running).
-`just apply` and `just e2e` refuse to run unless `DEFENDER_ACCEPT_BILLING=yes` is set: Defender
-settings are subscription wide, a Standard plan bills for every resource of its type, and a Free
-entry turns that plan off for everyone. CI runs the offline gates only. Releasing is also `just`:
+`just plan`, `just apply`, `just destroy`, `just e2e`, `just test`, `just policy` (the Terraform
+policies and their tests; needs tfpolicy), and `just docs` (the plan/apply/destroy recipes mirror
+the action, including the storage firewall dance; `just e2e` applies an example then always
+destroys it, defaulting to `minimal`, so nothing is left running). `just apply` and `just e2e`
+refuse to run unless `DEFENDER_ACCEPT_BILLING=yes` is set: Defender settings are subscription wide,
+a Standard plan bills for every resource of its type, and a Free entry turns that plan off for
+everyone. CI runs the offline gates only. Releasing is also `just`:
 `just increment-release [patch|minor|major]` bumps, tags, and publishes a GitHub release, and the
 Terraform Registry picks up the tag.
 

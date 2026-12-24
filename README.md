@@ -100,6 +100,27 @@ module "defender_for_cloud" {
   workspace and storage account, applying and destroying in one run. Plans are pinned to `Free`
   because an unattended example must not start billing.
 
+## Terraform policy
+
+[`policies`](./policies) holds [Terraform policies](https://developer.hashicorp.com/terraform/policy) for
+the resources this module manages. In an HCP Terraform or Terraform Enterprise policy set they check
+every plan, whichever module or resource block a resource comes from.
+
+| Policy | Resource | What it asks for |
+|--------|----------|------------------|
+| `defender_plan_on` | `azurerm_security_center_subscription_pricing` | Set tier to Standard, so that the Defender plan covers this resource type. Standard is billed: ignore this where you leave the plan off on purpose. |
+| `cloud_posture_has_extensions` | `azurerm_security_center_subscription_pricing` | Add an extension block for each capability you want in the CloudPosture plan, such as AgentlessVmScanning or SensitiveDataDiscovery. An extension that is not listed stays off. |
+| `contact_gets_alerts` | `azurerm_security_center_contact` | Set `alert_notifications` to true, so that the security contact is told about alerts. |
+| `admins_get_alerts` | `azurerm_security_center_contact` | Set `alerts_to_admins` to true, so that the subscription's administrators are told about alerts as well. Ignore this if alerts go to a security team that passes them on. |
+| `storage_override_declared` | `azurerm_security_center_storage_defender` | Set `override_subscription_settings_enabled` to true, so that the scanning turned on here is not overruled by the subscription's own Defender for Storage settings. |
+
+They warn and never stop a run, and the module works the same without them. To use them, copy the
+folder at a release tag into the repository behind your policy set, and raise `enforcement_level` on
+the ones that should stop a run. They need Terraform 1.17 or later. `just policy` checks them with
+[`tfpolicy`](https://developer.hashicorp.com/terraform/policy/install), and the
+[Terraform policy standards](https://libredevops.org/docs/documents/terraform-policy-standards) say how
+they are written.
+
 ## Developing
 
 Local work needs **PowerShell 7+** and **[`just`](https://github.com/casey/just)**, because the recipes
@@ -109,12 +130,13 @@ just with `brew install just`, or `uv tool add rust-just` then `uv run just <rec
 
 Run `just` to list recipes: `just update-ldo-pwsh` (install or force-update LibreDevOpsHelpers from
 PSGallery), `just validate`, `just scan` (Trivy only), `just pwsh-analyze` (PSScriptAnalyzer only),
-`just plan`, `just apply`, `just destroy`, `just e2e`, `just test`, and `just docs` (the
-plan/apply/destroy recipes mirror the action, including the storage firewall dance; `just e2e`
-applies an example then always destroys it, defaulting to `minimal`, so nothing is left running).
-`just apply` and `just e2e` refuse to run unless `DEFENDER_ACCEPT_BILLING=yes` is set: Defender
-settings are subscription wide, a Standard plan bills for every resource of its type, and a Free
-entry turns that plan off for everyone. CI runs the offline gates only. Releasing is also `just`:
+`just plan`, `just apply`, `just destroy`, `just e2e`, `just test`, `just policy` (the Terraform
+policies and their tests; needs tfpolicy), and `just docs` (the plan/apply/destroy recipes mirror
+the action, including the storage firewall dance; `just e2e` applies an example then always
+destroys it, defaulting to `minimal`, so nothing is left running). `just apply` and `just e2e`
+refuse to run unless `DEFENDER_ACCEPT_BILLING=yes` is set: Defender settings are subscription wide,
+a Standard plan bills for every resource of its type, and a Free entry turns that plan off for
+everyone. CI runs the offline gates only. Releasing is also `just`:
 `just increment-release [patch|minor|major]` bumps, tags, and publishes a GitHub release, and the
 Terraform Registry picks up the tag.
 
@@ -148,14 +170,14 @@ The Requirements, Providers, Inputs, Outputs, and Resources below are generated 
 ## Requirements
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.17.0, < 2.0.0 |
 | <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | >= 5.0.0, < 6.0.0 |
 
 ## Providers
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | >= 5.0.0, < 6.0.0 |
 
 ## Modules
@@ -165,7 +187,7 @@ No modules.
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
 | [azurerm_security_center_assessment.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/security_center_assessment) | resource |
 | [azurerm_security_center_assessment_policy.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/security_center_assessment_policy) | resource |
 | [azurerm_security_center_automation.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/security_center_automation) | resource |
@@ -179,7 +201,7 @@ No modules.
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_assessment_policies"></a> [assessment\_policies](#input\_assessment\_policies) | Custom assessment definitions, keyed by a caller chosen key. An assessment policy is the<br/>DEFINITION of a control: what it checks, how bad it is, and how to fix it. It puts your own<br/>controls into the same posture surface as the Microsoft ones.<br/><br/>A definition on its own reports nothing. Pair it with an entry in var.assessments, which is what<br/>records a result against a specific resource. | <pre>map(object({<br/>    display_name = string<br/>    description  = string<br/><br/>    severity                = optional(string, "Medium")<br/>    categories              = optional(set(string))<br/>    threats                 = optional(set(string))<br/>    implementation_effort   = optional(string)<br/>    user_impact             = optional(string)<br/>    remediation_description = optional(string)<br/>  }))</pre> | `{}` | no |
 | <a name="input_assessments"></a> [assessments](#input\_assessments) | Assessment results, keyed by a caller chosen key. An assessment records the outcome of a control<br/>against one target resource.<br/><br/>Name the definition with policy\_key to use a policy this module created, which is what wires the<br/>dependency correctly; or with assessment\_policy\_id to point at a definition that already exists.<br/>Exactly one of the two is required.<br/><br/>status code is Healthy, Unhealthy or NotApplicable. Anything other than Healthy should carry a<br/>cause and description, because that text is what an operator reads in the portal and it is the<br/>only explanation they get. | <pre>map(object({<br/>    target_resource_id = string<br/><br/>    policy_key           = optional(string)<br/>    assessment_policy_id = optional(string)<br/><br/>    status = object({<br/>      code        = string<br/>      cause       = optional(string)<br/>      description = optional(string)<br/>    })<br/><br/>    additional_data = optional(map(string))<br/>  }))</pre> | `{}` | no |
 | <a name="input_automations"></a> [automations](#input\_automations) | Workflow automations (the portal calls this Continuous Export), keyed by automation name. This<br/>is the Defender for Cloud equivalent of a Sentinel automation rule: it matches findings and<br/>sends them somewhere.<br/><br/>A source names the kind of data that triggers the automation. Its rule\_sets filter that data:<br/>rules WITHIN a rule set are ANDed, and separate rule sets are ORed. A source with no rule sets<br/>matches everything of that kind, which is usually what you want for an export and rarely what<br/>you want for a Logic App.<br/><br/>An action names where the data goes. Workspace and EventHub are exports; LogicApp is the one<br/>that runs something. A LogicApp action needs trigger\_url and an EventHub action needs<br/>connection\_string, both of which are secrets, so pass them from a data source or key vault<br/>rather than a literal.<br/><br/>For the automation to appear in the portal under Continuous Export, at least one action must be<br/>a Workspace or EventHub export. | <pre>map(object({<br/>    resource_group_name = string<br/>    location            = string<br/>    tags                = optional(map(string))<br/><br/>    description = optional(string)<br/>    enabled     = optional(bool, true)<br/>    scopes      = list(string)<br/><br/>    actions = list(object({<br/>      resource_id       = string<br/>      type              = optional(string)<br/>      connection_string = optional(string)<br/>      trigger_url       = optional(string)<br/>    }))<br/><br/>    sources = list(object({<br/>      event_source = string<br/><br/>      rule_sets = optional(list(object({<br/>        rules = list(object({<br/>          property_path  = string<br/>          property_type  = string<br/>          operator       = string<br/>          expected_value = string<br/>        }))<br/>      })), [])<br/>    }))<br/>  }))</pre> | `{}` | no |
@@ -193,7 +215,7 @@ No modules.
 ## Outputs
 
 | Name | Description |
-|------|-------------|
+| ---- | ----------- |
 | <a name="output_assessment_ids"></a> [assessment\_ids](#output\_assessment\_ids) | Map of the caller's key to the assessment id. |
 | <a name="output_assessment_policies"></a> [assessment\_policies](#output\_assessment\_policies) | The full custom assessment definition objects, keyed by the caller's key. |
 | <a name="output_assessment_policy_ids"></a> [assessment\_policy\_ids](#output\_assessment\_policy\_ids) | Map of the caller's key to the definition id. Pass one of these to another module that records assessments against the same control. |
